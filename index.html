@@ -27,7 +27,15 @@ li button{background:none;color:var(--mute);border:1px solid var(--line);padding
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 2px;border-top:1px solid var(--line);text-align:center}
 label{display:block;flex:1;color:var(--mute);font-size:14px}
 section[hidden]{display:none}
+:root{color-scheme:dark;--bg:#0b0b0f;--card:#17171f;--ink:#fff;--mute:#a9a9b8;--line:#2e2e3b;--go:#ff6a1a;--on:#140700}
+h2{text-transform:uppercase;letter-spacing:.04em;border-left:4px solid var(--go);padding-left:8px}
+button{font-weight:700}
+#hero{position:relative;height:170px;margin-bottom:12px;border-radius:18px;overflow:hidden;background:linear-gradient(120deg,#ff2d55,#ff6a1a 55%,#ffc400);display:flex;align-items:flex-end}
+#hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#hero div{position:relative;width:100%;padding:28px 14px 10px;background:linear-gradient(transparent,#000c);font-size:22px;font-weight:900;font-style:italic;color:#fff}
+#hero label{position:absolute;top:8px;right:8px;flex:none;background:#000a;color:#fff;padding:6px 10px;border-radius:20px;font-size:13px}
 </style></head><body>
+<div id="hero"><img id="ph" alt="Ta photo" hidden><div id="quote"></div><label>📷 Ma photo<input id="pick" type="file" accept="image/*" hidden></label></div>
 <h1>Mon suivi</h1>
 <input type="date" id="date" aria-label="Jour">
 <section><h2>Objectifs du jour</h2><div id="rings" style="display:flex;gap:8px;text-align:center"></div>
@@ -35,6 +43,12 @@ section[hidden]{display:none}
 <div class="row"><label>kcal/jour<input id="gk" type="number" min="1800" inputmode="numeric"></label><label>Protéines (g)<input id="gp" type="number" min="50" max="250" inputmode="numeric"></label><label>Eau (L)<input id="ge" type="number" min="1" max="5" step="0.25" inputmode="decimal"></label></div>
 <small>Bois par petites quantités, pas plus d’environ 0,75 L par heure.</small></section>
 <section class="sum" id="sum"></section>
+
+<section><h2>Coach IA</h2>
+<small>Internet requis. Ton message, ton profil et ta journée sont envoyés à Google (Gemini). L’IA peut se tromper et ne remplace pas un médecin.</small>
+<div id="chat"></div>
+<form class="row" id="fc"><input id="q" placeholder="Pose ta question" required><button>Envoyer</button></form>
+<label>Clé API Gemini (reste sur ce téléphone)<input id="key" type="password" autocomplete="off"></label></section>
 
 <section><h2>Mon profil</h2>
 <div class="row"><label>Poids (kg)<input id="w" type="number" min="30" max="300" step="0.1" inputmode="decimal"></label><label>Taille (cm)<input id="h" type="number" min="100" max="250" inputmode="numeric"></label><label>Âge<input id="a" type="number" min="10" max="100" inputmode="numeric"></label></div>
@@ -59,7 +73,7 @@ section[hidden]{display:none}
 <label>Sommeil (h)<input id="sleep" type="number" min="0" max="24" step="0.25" inputmode="decimal"></label>
 <label>Pas<input id="steps" type="number" min="0" inputmode="numeric"></label>
 <label>Marche (kcal)<input id="walk" type="number" min="0" inputmode="numeric"></label>
-</div><small>Recopie les pas et les calories depuis l’app Santé. L’enregistrement est automatique.</small></section>
+</div><div class="row"><button id="paste">Coller mes pas (aujourd’hui)</button></div><p id="pm" role="status"></p><small>Recopie les pas et les calories depuis l’app Santé. L’enregistrement est automatique.</small></section>
 
 <section><h2>7 derniers jours enregistrés</h2><table id="hist"></table></section>
 
@@ -119,17 +133,60 @@ const show=()=>$('ex').innerHTML=P[$('pj').value].slice(1).map(e=>`<li>${e}</li>
 try{$('pj').value=localStorage.getItem('jour')||0}catch(e){}
 $('pj').onchange=()=>{try{localStorage.setItem('jour',$('pj').value)}catch(e){}show()};
 show();
+$('paste').onclick=async()=>{
+ try{
+  const t=(await navigator.clipboard.readText()).trim().replace(/[\s,]/g,'');
+  if(!/^\d{1,6}$/.test(t))throw 0;
+  $('date').value=today();day().steps=t;save();$('pm').textContent=t+' pas enregistrés.';
+ }catch(e){$('pm').textContent='Rien à coller : lance d’abord le raccourci.'}
+};
+const hist=[];
+try{$('key').value=localStorage.getItem('gkey')||''}catch(e){}
+$('key').onchange=()=>{try{localStorage.setItem('gkey',$('key').value.trim())}catch(e){}};
+const bubble=(t,me_)=>{const p=document.createElement('p');p.textContent=(me_?'Toi : ':'Coach : ')+t;p.style.whiteSpace='pre-wrap';p.dir='auto';$('chat').append(p);return p};
+$('fc').onsubmit=async e=>{
+ e.preventDefault();
+ const q=$('q').value.trim(),key=$('key').value.trim();if(!q)return;
+ if(!key){bubble('Ajoute d’abord ta clé API en bas.');return}
+ bubble(q,true);const out=bubble('…'),btn=e.target.querySelector('button');btn.disabled=true;
+ const sys='Tu es un coach sportif et nutrition prudent. Réponds brièvement, dans la langue de la question (darija marocaine comprise). Tu n’es pas médecin : en cas de douleur ou de malaise, oriente vers un médecin. Ne propose pas de régime extrême. Données : '+JSON.stringify({profil:me,objectifs:goal,aujourdhui:get(today()),programme:P});
+ const contents=[...hist,{role:'user',parts:[{text:q}]}];
+ try{
+  let res;
+  for(const m of ['gemini-3.8-flash','gemini-3.5-flash-lite']){
+   res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents})});
+   if(res.ok||![404,429,503].includes(res.status))break;
+  }
+  if(!res.ok)throw new Error('Erreur '+res.status+(res.status===429?' : limite gratuite atteinte, réessaie plus tard.':' : vérifie ta clé.'));
+  const a=(await res.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('');
+  if(!a)throw new Error('Pas de réponse, reformule.');
+  out.textContent='Coach : '+a;hist.push(contents.at(-1),{role:'model',parts:[{text:a}]});hist.splice(0,hist.length-10);$('q').value='';
+ }catch(x){out.textContent=navigator.onLine?x.message:'Pas de connexion internet.'}
+ btn.disabled=false;
+};
+const Q=['One step better than yesterday 💪','Consistency beats perfection 🔥','Today, you move forward 🚀','Form first, weight later 🏋️','Start small, but start ✨','Your only rival is yesterday’s you 🥊','Every session counts 📈','Rest is part of the work 😴','Patience builds strength 🧱','Drink, move, breathe 💧','You showed up. That’s a win 🏆','Discipline takes over when motivation fades ⚡','Listen to your body and keep going 🧭','One meal, one session, one day at a time 🌱'];
+const setPh=u=>{$('ph').src=u;$('ph').hidden=false};
+try{const u=localStorage.getItem('photo');if(u)setPh(u)}catch(e){}
+$('pick').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ const img=new Image();img.src=URL.createObjectURL(f);await img.decode();
+ const k=Math.min(1,1000/Math.max(img.width,img.height)),c=document.createElement('canvas');
+ c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ const u=c.toDataURL('image/jpeg',.8);setPh(u);
+ try{localStorage.setItem('photo',u)}catch(x){$('quote').textContent='Photo non enregistrée'}
+};
 render();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 const nav=document.createElement('nav');
 nav.style.cssText='position:fixed;bottom:0;left:0;right:0;display:flex;gap:4px;background:var(--card);padding:8px 8px calc(env(safe-area-inset-bottom) + 8px)';
-const tabs={'Accueil':['Objectifs du jour',''],'Repas':['Repas'],'Sport':['Mon programme','Entraînement','Sommeil et pas'],'Suivi':['7 derniers jours enregistrés'],'Profil':['Mon profil','Sauvegarde']};
+const tabs={'Accueil':['Objectifs du jour',''],'Repas':['Repas'],'Sport':['Mon programme','Entraînement','Sommeil et pas'],'Suivi':['7 derniers jours enregistrés'],'Coach':['Coach IA'],'Profil':['Mon profil','Sauvegarde']};
 function open_(t){
  document.querySelectorAll('section').forEach(x=>x.hidden=!tabs[t].includes(x.querySelector('h2')?.textContent||''));
- [...nav.children].forEach(b=>{const on=b.textContent===t;b.style.background=on?'var(--go)':'transparent';b.style.color=on?'var(--on)':'var(--ink)';b.setAttribute('aria-current',on)});
+ [...nav.children].forEach(b=>{const on=b.lastChild.textContent===t;b.style.background=on?'var(--go)':'transparent';b.style.color=on?'var(--on)':'var(--ink)';b.setAttribute('aria-current',on)});
+ $('quote').textContent=Q[(Math.floor(Date.parse(today())/864e5)+Object.keys(tabs).indexOf(t))%Q.length];
  scrollTo(0,0);
 }
-for(const t in tabs){const b=document.createElement('button');b.textContent=t;b.style.cssText='flex:1;border:0;font-size:13px;padding:8px 0';b.onclick=()=>open_(t);nav.append(b)}
+for(const t in tabs){const b=document.createElement('button');b.textContent=t;b.prepend(Object.assign(document.createElement('div'),{textContent:{Accueil:'🔥',Repas:'🍗',Sport:'🏋️',Suivi:'📈',Coach:'💬',Profil:'👤'}[t],ariaHidden:true}));b.style.cssText='flex:1;border:0;font-size:13px;padding:8px 0';b.onclick=()=>open_(t);nav.append(b)}
 document.body.append(nav);document.body.style.paddingBottom='calc(env(safe-area-inset-bottom) + 80px)';
 open_('Accueil');
 </script></body></html>
