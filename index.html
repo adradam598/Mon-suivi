@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mon suivi">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<title>Mon suivi</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14332d;--mute:#587069;--line:#cfdcd7;--go:#0f766e;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1f1c;--card:#182e29;--ink:#e6f2ee;--mute:#9db5ae;--line:#2d4a43;--go:#5eead4;--on:#06201b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);max-width:520px;margin-inline:auto}
+h1{margin:0;font-size:28px}h2{font-size:18px;margin:0 0 8px}
+section{background:var(--card);border-radius:14px;padding:14px;margin-top:12px}
+input,select,button{font:inherit;border-radius:8px;border:1px solid var(--line);padding:9px;background:transparent;color:inherit;min-width:0}
+input,select{width:100%}
+button{background:var(--go);color:var(--on);border:0}
+.row{display:flex;gap:8px;margin-bottom:8px}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sum b{display:block;font-size:28px;color:var(--go)}
+small,.sum span{color:var(--mute)}
+li{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
+ul{list-style:none;margin:0;padding:0}
+li button{background:none;color:var(--mute);border:1px solid var(--line);padding:2px 10px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 2px;border-top:1px solid var(--line);text-align:center}
+label{display:block;flex:1;color:var(--mute);font-size:14px}
+</style></head><body>
+<h1>Mon suivi</h1>
+<input type="date" id="date" aria-label="Jour">
+<section class="sum" id="sum"></section>
+
+<section><h2>Mon profil</h2>
+<div class="row"><label>Poids (kg)<input id="w" type="number" min="30" max="300" step="0.1" inputmode="decimal"></label><label>Taille (cm)<input id="h" type="number" min="100" max="250" inputmode="numeric"></label><label>Âge<input id="a" type="number" min="10" max="100" inputmode="numeric"></label></div>
+<div class="row"><label>Sexe<select id="x"><option value="5">Homme</option><option value="-161">Femme</option></select></label><label>Activité habituelle<select id="f"><option value="1.2">Faible</option><option value="1.375">Légère</option><option value="1.55">Moyenne</option><option value="1.725">Élevée</option></select></label></div>
+<p id="need"></p></section>
+
+<section><h2>Repas</h2>
+<form class="row" id="fm"><input name="n" placeholder="Qu’as-tu mangé ?" required><input name="c" type="number" min="0" inputmode="numeric" placeholder="kcal"><button>Ajouter</button></form>
+<ul id="meals"></ul></section>
+
+<section><h2>Entraînement</h2>
+<form id="ft"><div class="row"><input name="n" placeholder="Type d’entraînement" required></div>
+<div class="row"><input name="m" type="number" min="0" inputmode="numeric" placeholder="Minutes"><input name="c" type="number" min="0" inputmode="numeric" placeholder="kcal brûlées"><button>Ajouter</button></div></form>
+<ul id="train"></ul></section>
+
+<section><h2>Sommeil et pas</h2>
+<div class="row">
+<label>Sommeil (h)<input id="sleep" type="number" min="0" max="24" step="0.25" inputmode="decimal"></label>
+<label>Pas<input id="steps" type="number" min="0" inputmode="numeric"></label>
+<label>Marche (kcal)<input id="walk" type="number" min="0" inputmode="numeric"></label>
+</div><small>Recopie les pas et les calories depuis l’app Santé. L’enregistrement est automatique.</small></section>
+
+<section><h2>7 derniers jours enregistrés</h2><table id="hist"></table></section>
+
+<section><h2>Sauvegarde</h2>
+<div class="row"><button id="exp">Exporter mes données</button></div>
+<label>Restaurer une sauvegarde<input id="imp" type="file" accept=".json,application/json"></label></section>
+
+<script>
+const $=id=>document.getElementById(id),KEY='nhari';
+let db={};
+try{db=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const get=k=>db[k]||{meals:[],train:[],sleep:'',steps:'',walk:''};
+const day=()=>db[$('date').value]||(db[$('date').value]=get());
+const total=a=>a.reduce((s,x)=>s+(+x.c||0),0);
+const burn=d=>total(d.train)+(+d.walk||0);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){document.querySelector('h1').textContent='Non enregistré !'}render()}
+function render(){
+ const d=get($('date').value);
+ $('sum').innerHTML=[['kcal mangées',total(d.meals)],['kcal d’activité',burn(d)],['Heures de sommeil',d.sleep||0],['Pas',d.steps||0]].map(([l,v])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+ for(const k of ['meals','train'])$(k).innerHTML=d[k].map((x,i)=>`<li><span>${esc(x.n)} <small>${x.m?esc(x.m)+' min ':''}${x.c?esc(x.c)+' kcal':''}</small></span><button data-k="${k}" data-i="${i}">Supprimer</button></li>`).join('')||'<li><small>Rien pour l’instant</small></li>';
+ for(const k of ['sleep','steps','walk'])if(document.activeElement!==$(k))$(k).value=d[k];
+ $('hist').innerHTML='<tr><th>Jour</th><th>Repas</th><th>Activité</th><th>Sommeil</th><th>Pas</th></tr>'+Object.keys(db).sort().reverse().slice(0,7).map(k=>{const x=db[k];return `<tr><td>${esc(k.slice(5))}</td><td>${total(x.meals)}</td><td>${burn(x)}</td><td>${esc(x.sleep||'-')}</td><td>${esc(x.steps||'-')}</td></tr>`}).join('');
+}
+for(const [f,k] of [['fm','meals'],['ft','train']])$(f).onsubmit=e=>{e.preventDefault();day()[k].push(Object.fromEntries(new FormData(e.target)));e.target.reset();save()};
+document.body.onclick=e=>{const{k,i}=e.target.dataset;if(k){day()[k].splice(i,1);save()}};
+for(const k of ['sleep','steps','walk'])$(k).oninput=()=>{day()[k]=$(k).value;save()};
+$('date').value=today();$('date').onchange=()=>{if(!$('date').value)$('date').value=today();render()};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='nhari-'+today()+'.json';a.click()};
+$('imp').onchange=async e=>{try{const v=JSON.parse(await e.target.files[0].text());if(!Object.values(v).every(x=>Array.isArray(x.meals)&&Array.isArray(x.train)))throw 0;Object.assign(db,v);save()}catch(x){e.target.insertAdjacentText('afterend','Fichier non valide')}};
+let me={x:'5',f:'1.375'};
+try{Object.assign(me,JSON.parse(localStorage.getItem('profil')))}catch(e){}
+function need(){
+ const w=+me.w,h=+me.h,a=+me.a;let t='Remplis ton poids, ta taille et ton âge.';
+ if(a&&a<18)t='Ces formules sont prévues pour les adultes.';
+ else if(w>=30&&h>=100&&a){const b=10*w+6.25*h-5*a+ +me.x;t=`IMC : <b>${(w/(h/100)**2).toFixed(1)}</b><br>Au repos : environ <b>${Math.round(b)}</b> kcal/jour<br>Pour maintenir ton poids : environ <b>${Math.round(b*me.f)}</b> kcal/jour<br><small>Estimations, pas un avis médical.</small>`}
+ $('need').innerHTML=t;
+}
+for(const k of ['w','h','a','x','f']){if(me[k])$(k).value=me[k];$(k).oninput=()=>{me[k]=$(k).value;try{localStorage.setItem('profil',JSON.stringify(me))}catch(e){}need()}}
+need();
+render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
